@@ -1,0 +1,3 @@
+__pycache__/
+# trained LoRAs are large; keep them out of git
+loras/*.safetensors
