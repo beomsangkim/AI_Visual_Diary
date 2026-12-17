@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="author" content="Beomsang Kim">
+    <title>Visual Diary</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="{{ url_for('static', filename='script.js') }}" defer></script>
+</head>
+<body{% if picked %} class="has-mood" style="--tint: var(--mood-{{ picked[0].name }})"{% endif %}>
+<main class="page">
+    <header class="masthead">
+        <h1>Visual Diary</h1>
+        <p class="intro">Write about your day in English. The diary reads the feelings in it and paints them into a picture.</p>
+        <ul class="spectrum" aria-label="Moods the diary can paint">
+            {% set found = picked|map(attribute='name')|list if picked else [] %}
+            {% for name in moods %}
+            <li class="mood-{{ name }}{% if found and name not in found %} is-dim{% endif %}"><span class="swatch" aria-hidden="true"></span>{{ name }}</li>
+            {% endfor %}
+        </ul>
+    </header>
+
+    <div class="spread">
+        <form class="sheet" action="/submit-prompt" method="post" id="diary-form">
+            <label class="date" for="diary" id="diary-date">Today</label>
+            <textarea id="diary" name="sentiment-input" rows="12" placeholder="Today I…" required>{{ diary }}</textarea>
+            {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+            <fieldset class="choice">
+                <legend>Paint it as</legend>
+                <label><input type="radio" name="type-input" value="landscape"{% if art_type != 'portrait' %} checked{% endif %}><span>Landscape</span></label>
+                <label><input type="radio" name="type-input" value="portrait"{% if art_type == 'portrait' %} checked{% endif %}><span>Portrait</span></label>
+            </fieldset>
+
+            <button type="submit" class="paint" data-busy-label="Painting your day…">Paint my day</button>
+        </form>
+
+        <section class="canvas" aria-live="polite">
+            <figure class="frame{% if not generated_image %} is-empty{% endif %}">
+                {% if generated_image %}
+                <img src="{{ generated_image }}" alt="{{ image_alt }}">
+                {% else %}
+                <p class="placeholder">Your picture will appear here.</p>
+                {% endif %}
+            </figure>
+            <p class="busy-note" hidden>Keep this page open while your picture is painted.</p>
+
+            {% if generated_image %}
+            <div class="result">
+                <h2>Today's mood</h2>
+                {% if picked %}
+                <ul class="bars">
+                    {% for mood in picked %}
+                    <li class="mood-{{ mood.name }}">
+                        <span class="bar-name">{{ mood.name }}</span>
+                        <span class="bar" style="--percent: {{ mood.percent }}%" aria-hidden="true"></span>
+                        <span class="bar-value">{{ mood.percent }}%</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <p class="calm">No strong feelings came through, so the picture is painted plainly.</p>
+                {% endif %}
+                <p class="statement">{{ statement }} <a href="{{ generated_image }}" download="visual-diary.png">Save image</a></p>
+            </div>
+            {% endif %}
+        </section>
+    </div>
+</main>
+</body>
+</html>

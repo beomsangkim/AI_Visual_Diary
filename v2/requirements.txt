@@ -1,0 +1,8 @@
+# v2 needs a CUDA GPU with ~16 GB VRAM (Z-Image Turbo in bfloat16).
+torch
+diffusers>=0.36.0  # first release with ZImagePipeline and Z-Image LoRA loading
+transformers
+accelerate
+peft  # needed for load_lora_weights / set_adapters
+safetensors
+flask

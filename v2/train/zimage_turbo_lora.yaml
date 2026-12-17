@@ -1,0 +1,61 @@
+# ai-toolkit (https://github.com/ostris/ai-toolkit) config for ONE mood LoRA.
+# Train it once per mood by setting NAME to one of:
+#   mood_joy, mood_warmth, mood_hope, mood_sadness, mood_anger, mood_anxiety, mood_wonder
+# (see ../README.md for a loop that does this). NAME is also the trigger
+# word that app.py puts in the prompt, so keep them identical.
+job: extension
+config:
+  name: "NAME"
+  process:
+    - type: "sd_trainer"
+      training_folder: "output"
+      device: cuda:0
+      trigger_word: "NAME"
+      network:
+        type: "lora"
+        linear: 16
+        linear_alpha: 16
+      save:
+        dtype: float16
+        save_every: 500
+        max_step_saves_to_keep: 2
+      datasets:
+        # Images plus same-named .txt captions describing each image's content.
+        # The trigger word is added to every caption automatically.
+        - folder_path: "dataset/NAME"
+          caption_ext: "txt"
+          caption_dropout_rate: 0.05
+          cache_latents_to_disk: true
+          resolution: [512, 768, 1024]
+      train:
+        batch_size: 1
+        steps: 2000
+        gradient_accumulation: 1
+        train_unet: true
+        train_text_encoder: false
+        gradient_checkpointing: true
+        noise_scheduler: "flowmatch"
+        timestep_type: "weighted"
+        optimizer: "adamw8bit"
+        lr: 1e-4
+        dtype: bf16
+      model:
+        name_or_path: "Tongyi-MAI/Z-Image-Turbo"
+        arch: "zimage:turbo"
+        # Turbo is distilled; training on it directly breaks the distillation.
+        # This adapter is merged in during training only and is not in the saved LoRA.
+        assistant_lora_path: "ostris/zimage_turbo_training_adapter/zimage_turbo_training_adapter_v2.safetensors"
+        quantize: true
+        qtype: "qfloat8"
+        quantize_te: true
+        low_vram: true
+      sample:
+        sampler: "flowmatch"
+        sample_every: 500
+        width: 1024
+        height: 1024
+        guidance_scale: 1
+        sample_steps: 9
+        prompts:
+          - "A landscape artwork. [trigger] It shows this diary entry: I walked home alone in the rain after a long day."
+          - "A portrait artwork. [trigger] It shows this diary entry: Had lunch with my best friend and we laughed all afternoon."
