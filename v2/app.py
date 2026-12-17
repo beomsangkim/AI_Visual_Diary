@@ -33,7 +33,7 @@ FULL_MOOD_SCORE = 0.5
 MAX_MOODS = 2
 IMAGE_SIZE = 1024
 ART_TYPES = ("landscape", "portrait")
-STATEMENT = "This image was generated from AI based on your diary"
+STATEMENT = "Painted by AI from your diary."
 
 # The 27 GoEmotions emotions (plus "neutral", which maps to no mood) grouped into
 # moods that look different in a picture. The mood name is also the LoRA file
@@ -141,9 +141,10 @@ def build_prompt(diary, art_type, moods, loras):
 
 
 def describe_moods(picked):
+    """Plain-text summary, used as the image's alt text."""
     if not picked:
-        return "Today's mood: neutral"
-    return "Today's mood: " + ", ".join(f"{mood} ({100 * score:.0f}%)" for mood, score in picked)
+        return "AI painting of your diary, with no strong mood"
+    return "AI painting of your diary, mood: " + ", ".join(f"{mood} {100 * score:.0f}%" for mood, score in picked)
 
 
 def image_to_data_url(image):
@@ -165,7 +166,7 @@ def create_app(classifier, image_pipe, loras):
 
     @app.route("/")
     def index():
-        return render_template("index.html")
+        return render_template("index.html", moods=MOODS, art_type="landscape")
 
     @app.route("/submit-prompt", methods=["POST"])
     def generate_image():
@@ -174,7 +175,9 @@ def create_app(classifier, image_pipe, loras):
         if art_type not in ART_TYPES:
             art_type = "landscape"
         if not diary:
-            return render_template("index.html", error="Please write something in your diary first.")
+            return render_template(
+                "index.html", moods=MOODS, art_type=art_type, error="Write a few sentences about your day first."
+            )
 
         picked = pick_moods(score_moods(classifier, diary))
         moods = [(mood, mood_strength(score)) for mood, score in picked]
@@ -198,7 +201,10 @@ def create_app(classifier, image_pipe, loras):
         return render_template(
             "index.html",
             generated_image=image_to_data_url(image),
-            print_sentiment=describe_moods(picked),
+            image_alt=describe_moods(picked),
+            picked=[{"name": mood, "percent": round(100 * score)} for mood, score in picked],
+            moods=MOODS,
+            art_type=art_type,
             statement=STATEMENT,
             diary=diary,
         )

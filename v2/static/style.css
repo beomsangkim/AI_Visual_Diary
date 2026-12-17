@@ -1,93 +1,341 @@
+:root {
+    --paper: #EEF0F4;
+    --sheet: #FBFCFD;
+    --ink: #1E2A47;
+    --ink-faded: #5A6378;
+    --rule: #CBD2DE;
+    --pen: #2D47B5;
+    --error: #A8352B;
+
+    /* One colour per mood group in app.py */
+    --mood-joy: #E9A93A;
+    --mood-warmth: #DD7A8A;
+    --mood-hope: #6FBFA8;
+    --mood-sadness: #6886B8;
+    --mood-anger: #C24A3E;
+    --mood-anxiety: #8C82AA;
+    --mood-wonder: #3EA6CF;
+
+    --serif: "Newsreader", Georgia, serif;
+    --sans: "Instrument Sans", system-ui, sans-serif;
+    --line: 2rem;
+    --tint: transparent;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
 body {
-    background-color: white;
-    font-family: 'Orbitron', sans-serif;
-    }
+    margin: 0;
+    min-height: 100vh;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 1rem;
+    line-height: 1.5;
+}
+
+/* After a diary is painted, the page takes on its strongest mood. */
+body.has-mood {
+    background:
+        radial-gradient(120% 60% at 85% 0%, color-mix(in srgb, var(--tint) 30%, transparent), transparent 70%),
+        color-mix(in srgb, var(--tint) 8%, var(--paper));
+}
+
+.page {
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 3.5rem 1.5rem 4rem;
+}
+
+/* Masthead */
 
 h1 {
-    font-weight: 800;
+    margin: 0;
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: clamp(2.75rem, 7vw, 4.5rem);
+    line-height: 1;
+    letter-spacing: -0.02em;
 }
-    
-.form-signin {
-    padding: 15px;
-    } 
+
+.intro {
+    max-width: 34rem;
+    margin: 1rem 0 1.5rem;
+    color: var(--ink-faded);
+    font-size: 1.0625rem;
+}
+
+.spectrum {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.875rem;
+    color: var(--ink-faded);
+}
+
+.spectrum li {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    transition: opacity 0.3s;
+}
+
+.spectrum li.is-dim { opacity: 0.35; }
+
+.swatch {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+    background: var(--c);
+}
+
+.mood-joy { --c: var(--mood-joy); }
+.mood-warmth { --c: var(--mood-warmth); }
+.mood-hope { --c: var(--mood-hope); }
+.mood-sadness { --c: var(--mood-sadness); }
+.mood-anger { --c: var(--mood-anger); }
+.mood-anxiety { --c: var(--mood-anxiety); }
+.mood-wonder { --c: var(--mood-wonder); }
+
+/* Two-page spread: diary sheet and picture */
+
+.spread {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2.5rem;
+    align-items: start;
+    margin-top: 2.5rem;
+}
+
+.sheet {
+    padding: 1.75rem 2rem 2rem;
+    background: var(--sheet);
+    border-radius: 4px;
+    box-shadow: 0 1px 0 var(--rule), 0 12px 32px -18px rgba(30, 42, 71, 0.35);
+}
+
+.date {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-family: var(--serif);
+    font-style: italic;
+    font-size: 1.125rem;
+    color: var(--ink-faded);
+}
 
 textarea {
     display: block;
-    margin-left: auto;
-    margin-right: auto;
-    width: 60%;
-    padding: 5px;
-    font-family: 'Arimo', sans-serif;
-    }
+    width: 100%;
+    min-height: calc(var(--line) * 12);
+    padding: 0 0.25rem;
+    border: 0;
+    resize: vertical;
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: 1.1875rem;
+    line-height: var(--line);
+    /* ruled lines that scroll with the text */
+    background: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px), var(--rule) var(--line));
+    background-attachment: local;
+}
 
+textarea::placeholder { color: #9AA2B3; font-style: italic; }
 
-.mainImg {
-    max-width: 100%;
+textarea:focus { outline: none; }
+
+.sheet:focus-within { box-shadow: 0 0 0 2px var(--pen), 0 12px 32px -18px rgba(30, 42, 71, 0.35); }
+
+.error {
+    margin: 0.75rem 0 0;
+    color: var(--error);
+    font-size: 0.9375rem;
+}
+
+.choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    border: 0;
+}
+
+.choice legend {
+    float: left;
+    margin-right: 0.5rem;
+    color: var(--ink-faded);
+    font-size: 0.9375rem;
+}
+
+.choice label { position: relative; }
+
+.choice input {
+    position: absolute;
+    opacity: 0;
+    inset: 0;
+    margin: 0;
+    cursor: pointer;
+}
+
+.choice span {
+    display: block;
+    padding: 0.4rem 0.9rem;
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    font-size: 0.9375rem;
+    font-weight: 500;
+}
+
+.choice input:checked + span {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--sheet);
+}
+
+.choice input:focus-visible + span { outline: 2px solid var(--pen); outline-offset: 2px; }
+
+.paint {
+    display: block;
+    width: 100%;
+    margin-top: 1.5rem;
+    padding: 0.9rem 1rem;
+    border: 0;
+    border-radius: 6px;
+    background: var(--pen);
+    color: #fff;
+    font-family: var(--sans);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.paint:hover { background: #233A97; }
+
+.paint:focus-visible { outline: 2px solid var(--pen); outline-offset: 3px; }
+
+.paint:disabled { background: var(--ink-faded); cursor: progress; }
+
+/* Picture */
+
+.frame {
+    margin: 0;
+    padding: 0.75rem;
+    background: var(--sheet);
+    border-radius: 4px;
+    box-shadow: 0 12px 32px -18px rgba(30, 42, 71, 0.35);
+}
+
+.frame img {
+    display: block;
+    width: 100%;
     height: auto;
-    }
-
-    .buttonfx{
-        color: black; /* button text color */
-        background: transparent;
-        border: none;
-        border: 1px solid black;
-        letter-spacing: 0.0625em;
-        padding: 8px 10px; 
-        text-transform: uppercase;
-        line-height: 2;
-        position: relative;
-        display: inline-block;
-        margin-right: auto;
-        margin-bottom: auto;
-        cursor: pointer;
-        overflow: hidden;
-        transition: all .5s;
-    }    
-
-/* //// Default effect: Slide from Top  //// */
-
-.loading-container {
-display: flex;
-justify-content: center;
-align-items: center;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 2px;
 }
 
-.buttonfx:before,
-.buttonfx:after{
-content: '';
-position: absolute;
-left: 0;
-top: 0;
-right: 0;
-bottom: 0;
-height: 100%;
-background: turquoise; /* onhover background color */
-z-index: -1;
-transform: translate3D(0,-100%,0); /* move elements above button so they don't appear initially */
-transition: all .5s;
+.frame.is-empty {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    background:
+        linear-gradient(135deg,
+            color-mix(in srgb, var(--mood-joy) 18%, var(--sheet)),
+            color-mix(in srgb, var(--mood-warmth) 18%, var(--sheet)) 30%,
+            color-mix(in srgb, var(--mood-hope) 18%, var(--sheet)) 55%,
+            color-mix(in srgb, var(--mood-sadness) 18%, var(--sheet)) 80%,
+            color-mix(in srgb, var(--mood-anxiety) 18%, var(--sheet)));
 }
 
-.buttonfx:before{
-background: white; /* button default background color */
-z-index: -2;
-transform: translate3D(0,0,0);
+.placeholder {
+    margin: 0;
+    font-family: var(--serif);
+    font-style: italic;
+    font-size: 1.25rem;
+    color: var(--ink-faded);
 }
 
-.buttonfx:hover{
-	color: white;
+/* While painting, the empty frame breathes so the wait is visible. */
+.is-busy .frame { animation: breathe 2.4s ease-in-out infinite; }
+
+@keyframes breathe {
+    50% { opacity: 0.55; }
 }
 
-.buttonfx:hover:after{
-transform: translate3D(0,0,0);
-transition: all .5s;
+.busy-note {
+    margin: 0.75rem 0 0;
+    color: var(--ink-faded);
+    font-size: 0.9375rem;
 }
-.angleinleft:after{
-    width: 200%;
-    transform-origin: 0 bottom;
-    transform: translate3D(-50%,0,0) rotate(-50deg);
+
+.result { margin-top: 1.5rem; }
+
+.result h2 {
+    margin: 0 0 0.75rem;
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: 1.375rem;
 }
-    
-.angleinleft:hover:after{
-    transform: rotate(0deg);
-    transition: all .5s;
+
+.bars {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bars li {
+    display: grid;
+    grid-template-columns: 5.5rem 1fr 3rem;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.bar-name { font-weight: 500; }
+
+.bar {
+    height: 0.75rem;
+    border-radius: 999px;
+    background: linear-gradient(to right, var(--c) var(--percent), color-mix(in srgb, var(--c) 18%, transparent) var(--percent));
+}
+
+.bar-value {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-faded);
+}
+
+.calm {
+    margin: 0;
+    color: var(--ink-faded);
+}
+
+.statement {
+    margin: 1.25rem 0 0;
+    color: var(--ink-faded);
+    font-size: 0.9375rem;
+}
+
+.statement a {
+    margin-left: 0.5rem;
+    color: var(--pen);
+    font-weight: 500;
+}
+
+.statement a:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
+
+@media (max-width: 52rem) {
+    .page { padding-top: 2.5rem; }
+    .spread { grid-template-columns: 1fr; gap: 2rem; }
+    .sheet { padding: 1.25rem 1.25rem 1.5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .is-busy .frame { animation: none; }
+    .spectrum li { transition: none; }
 }
