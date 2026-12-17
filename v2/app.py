@@ -1,17 +1,18 @@
-"""AI Visual Diary v2: diary sentiment -> Z-Image Turbo image.
+"""AI Visual Diary v2: diary emotions -> Z-Image Turbo image.
 
-The original v1 (../main.py) put the sentiment score into the prompt as a
-token weight on a fine-tuned Stable Diffusion 1.5 model. Z-Image Turbo reads
-prompts with an LLM text encoder, so prompt weights don't apply. Instead, each
-(sentiment, art type) pair has its own LoRA, and the classifier's confidence
-sets how strongly that LoRA is applied.
+The original v1 (../main.py) classified a diary as positive or negative and put
+that score into the prompt as a token weight on a fine-tuned Stable Diffusion
+1.5 model. v2 reads 28 emotions with a GoEmotions classifier, groups them into
+seven moods, and blends up to two moods into the image. Each mood has its own
+LoRA on Z-Image Turbo, applied as strongly as the mood shows in the diary.
 
-Until the LoRAs are trained (see README.md), the app describes the mood
+Until the LoRAs are trained (see README.md), the app describes the moods
 in words in the prompt instead, so it runs end to end out of the box.
 """
 
 import base64
 import os
+import re
 import threading
 from io import BytesIO
 from pathlib import Path
@@ -20,43 +21,96 @@ from flask import Flask, render_template, request
 
 HERE = Path(__file__).resolve().parent
 
-SENTIMENT_REPO = os.environ.get("SENTIMENT_MODEL", "DevBeom/dbert_Beomsang")
+EMOTION_REPO = os.environ.get("EMOTION_MODEL", "SamLowe/roberta-base-go_emotions")
 IMAGE_REPO = "Tongyi-MAI/Z-Image-Turbo"
 LORA_DIR = Path(os.environ.get("LORA_DIR", HERE / "loras"))
-# LoRA scale used when the classifier is 100% sure; lower confidence scales down from here.
+# LoRA scale for a mood at full strength.
 MAX_LORA_SCALE = float(os.environ.get("MAX_LORA_SCALE", "1.0"))
+# A mood scoring below this is ignored. Plain "went to the store" diaries top out near 0.08.
+MIN_MOOD_SCORE = float(os.environ.get("MIN_MOOD_SCORE", "0.15"))
+# A mood scoring at or above this is applied at full strength.
+FULL_MOOD_SCORE = 0.5
+MAX_MOODS = 2
 IMAGE_SIZE = 1024
+ART_TYPES = ("landscape", "portrait")
 STATEMENT = "This image was generated from AI based on your diary"
 
-# One style per (sentiment, art type), like the four classes v1 was trained on.
-# "lora" is both the LoRA file name (loras/<lora>.safetensors) and its trigger word.
-STYLES = {
-    ("negative", "landscape"): {
-        "lora": "neg_landscape",
-        "mood": "gloomy, melancholic atmosphere with muted, cold colours",
+# The 27 GoEmotions emotions (plus "neutral", which maps to no mood) grouped into
+# moods that look different in a picture. The mood name is also the LoRA file
+# name (loras/mood_<name>.safetensors) and its trigger word.
+MOODS = {
+    "joy": {
+        "emotions": ["joy", "amusement", "excitement", "pride"],
+        "look": "joyful, playful energy with bright, vivid colours",
     },
-    ("positive", "landscape"): {
-        "lora": "pos_landscape",
-        "mood": "bright, hopeful atmosphere with warm sunlight",
+    "warmth": {
+        "emotions": ["love", "caring", "gratitude", "admiration", "approval", "desire"],
+        "look": "warm, tender feeling with soft golden light",
     },
-    ("negative", "portrait"): {
-        "lora": "neg_portrait",
-        "mood": "sombre mood with shadowy, desaturated lighting",
+    "hope": {
+        "emotions": ["optimism", "relief"],
+        "look": "calm, hopeful feeling with gentle morning light",
     },
-    ("positive", "portrait"): {
-        "lora": "pos_portrait",
-        "mood": "joyful mood with soft, warm lighting",
+    "sadness": {
+        "emotions": ["sadness", "grief", "disappointment", "remorse"],
+        "look": "melancholic, lonely feeling with muted blue-grey tones",
+    },
+    "anger": {
+        "emotions": ["anger", "annoyance", "disapproval", "disgust"],
+        "look": "tense, stormy feeling with harsh reds and deep shadows",
+    },
+    "anxiety": {
+        "emotions": ["fear", "nervousness", "embarrassment"],
+        "look": "uneasy, anxious feeling with dim, foggy light",
+    },
+    "wonder": {
+        "emotions": ["surprise", "curiosity", "confusion", "realization"],
+        "look": "dreamlike, curious feeling with surreal, luminous details",
     },
 }
-ART_TYPES = ("landscape", "portrait")
 
 
-def emotion_strength(score):
-    """Map binary-classifier confidence (0.5..1.0) to style strength (0..1).
+def lora_name(mood):
+    return f"mood_{mood}"
 
-    A 50/50 guess means the diary has no clear mood, so no style is applied.
+
+def split_sentences(text):
+    return [s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+
+
+def group_into_moods(emotion_scores):
+    """[{label, score}, ...] for one text -> {mood: score}, a mood scoring as its strongest emotion."""
+    scores = {e["label"]: e["score"] for e in emotion_scores}
+    return {mood: max(scores.get(e, 0.0) for e in m["emotions"]) for mood, m in MOODS.items()}
+
+
+def score_moods(classifier, diary):
+    """Score each mood for the whole diary.
+
+    The whole diary read at once catches its overall tone, but a mixed day
+    ("failed my exam... then laughed with a friend") tilts to one mood, and a
+    long diary is cut off at the model's 512 tokens. Read sentence by sentence,
+    each mood's average over the emotional sentences catches the mix and the
+    whole length; sentences the model reads as neutral are left out so filler
+    doesn't water a mood down. Each mood takes the higher of the two.
     """
-    return max(0.0, min(1.0, (score - 0.5) * 2))
+    sentences = split_sentences(diary)
+    whole, *per_sentence = classifier([diary] + sentences, truncation=True)
+    whole = group_into_moods(whole)
+    emotional = [group_into_moods(s) for s in per_sentence if max(s, key=lambda e: e["score"])["label"] != "neutral"]
+    if not emotional:
+        return whole
+    return {mood: max(whole[mood], sum(s[mood] for s in emotional) / len(emotional)) for mood in MOODS}
+
+
+def pick_moods(mood_scores):
+    """The strongest moods above MIN_MOOD_SCORE, as [(mood, score)], strongest first."""
+    ranked = sorted(mood_scores.items(), key=lambda item: item[1], reverse=True)
+    return [(mood, score) for mood, score in ranked[:MAX_MOODS] if score >= MIN_MOOD_SCORE]
+
+
+def mood_strength(score):
+    return min(1.0, score / FULL_MOOD_SCORE)
 
 
 def describe_intensity(strength):
@@ -67,13 +121,29 @@ def describe_intensity(strength):
     return "a strong"
 
 
-def build_prompt(diary, art_type, style, strength, use_lora):
-    parts = [diary.strip(), f"Depicted as a {art_type} artwork."]
-    if use_lora:
-        parts.append(style["lora"])
-    elif strength > 0:
-        parts.append(f"The image has {describe_intensity(strength)} {style['mood']}.")
+def build_prompt(diary, art_type, moods, loras):
+    """moods: [(mood, strength)]. Moods with a LoRA get its trigger word; the rest are described.
+
+    The style comes before the diary: Z-Image reads at most 512 prompt tokens,
+    so a long diary gets cut off at its end rather than losing the mood.
+    """
+    parts = [f"A {art_type} artwork."]
+    parts += [lora_name(mood) for mood, _ in moods if lora_name(mood) in loras]
+    described = [
+        f"{describe_intensity(strength)} {MOODS[mood]['look']}"
+        for mood, strength in moods
+        if lora_name(mood) not in loras
+    ]
+    if described:
+        parts.append("The image has " + " and ".join(described) + ".")
+    parts.append("It shows this diary entry: " + diary.strip())
     return " ".join(parts)
+
+
+def describe_moods(picked):
+    if not picked:
+        return "Today's mood: neutral"
+    return "Today's mood: " + ", ".join(f"{mood} ({100 * score:.0f}%)" for mood, score in picked)
 
 
 def image_to_data_url(image):
@@ -85,7 +155,7 @@ def image_to_data_url(image):
 def create_app(classifier, image_pipe, loras):
     """Build the Flask app around already-loaded models.
 
-    classifier: transformers sentiment pipeline returning negative/positive labels.
+    classifier: transformers text-classification pipeline with top_k=None (all emotion scores).
     image_pipe: ZImagePipeline (or anything with the same call/LoRA interface).
     loras: names of LoRA adapters already loaded into image_pipe.
     """
@@ -106,17 +176,15 @@ def create_app(classifier, image_pipe, loras):
         if not diary:
             return render_template("index.html", error="Please write something in your diary first.")
 
-        result = classifier(diary, truncation=True)[0]
-        label, score = result["label"], result["score"]
-        strength = emotion_strength(score)
-        style = STYLES[(label, art_type)]
-        use_lora = style["lora"] in loras and strength > 0
-        prompt = build_prompt(diary, art_type, style, strength, use_lora)
+        picked = pick_moods(score_moods(classifier, diary))
+        moods = [(mood, mood_strength(score)) for mood, score in picked]
+        prompt = build_prompt(diary, art_type, moods, loras)
+        active = [(lora_name(mood), MAX_LORA_SCALE * strength) for mood, strength in moods if lora_name(mood) in loras]
 
         with generate_lock:
-            if use_lora:
+            if active:
                 image_pipe.enable_lora()
-                image_pipe.set_adapters([style["lora"]], adapter_weights=[MAX_LORA_SCALE * strength])
+                image_pipe.set_adapters([n for n, _ in active], adapter_weights=[w for _, w in active])
             elif loras:
                 image_pipe.disable_lora()
             image = image_pipe(
@@ -127,11 +195,10 @@ def create_app(classifier, image_pipe, loras):
                 guidance_scale=0.0,  # Turbo is distilled: no CFG, so no negative prompt either
             ).images[0]
 
-        print_sentiment = f"I have {label} feeling today score: {100 * score:.2f}"
         return render_template(
             "index.html",
             generated_image=image_to_data_url(image),
-            print_sentiment=print_sentiment,
+            print_sentiment=describe_moods(picked),
             statement=STATEMENT,
             diary=diary,
         )
@@ -144,20 +211,18 @@ def load_models():
     from diffusers import ZImagePipeline
     from transformers import pipeline
 
-    token = os.environ.get("HF_TOKEN")
-    classifier = pipeline("sentiment-analysis", model=SENTIMENT_REPO, token=token)
-    classifier.model.config.id2label = {0: "negative", 1: "positive"}
+    classifier = pipeline("text-classification", model=EMOTION_REPO, top_k=None)
 
     image_pipe = ZImagePipeline.from_pretrained(IMAGE_REPO, torch_dtype=torch.bfloat16)
     image_pipe.to("cuda")
 
     loras = set()
-    for style in STYLES.values():
-        path = LORA_DIR / f"{style['lora']}.safetensors"
+    for mood in MOODS:
+        path = LORA_DIR / f"{lora_name(mood)}.safetensors"
         if path.exists():
-            image_pipe.load_lora_weights(str(LORA_DIR), weight_name=path.name, adapter_name=style["lora"])
-            loras.add(style["lora"])
-    print(f"Loaded LoRAs: {sorted(loras) or 'none (using mood text in the prompt)'}")
+            image_pipe.load_lora_weights(str(LORA_DIR), weight_name=path.name, adapter_name=lora_name(mood))
+            loras.add(lora_name(mood))
+    print(f"Loaded LoRAs: {sorted(loras) or 'none (describing moods in the prompt)'}")
     return classifier, image_pipe, loras
 
 

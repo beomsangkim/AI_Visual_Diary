@@ -1,6 +1,6 @@
-# ai-toolkit (https://github.com/ostris/ai-toolkit) config for ONE emotion LoRA.
-# Train it four times, once per style, by setting NAME to:
-#   neg_landscape, pos_landscape, neg_portrait, pos_portrait
+# ai-toolkit (https://github.com/ostris/ai-toolkit) config for ONE mood LoRA.
+# Train it once per mood by setting NAME to one of:
+#   mood_joy, mood_warmth, mood_hope, mood_sadness, mood_anger, mood_anxiety, mood_wonder
 # (see ../README.md for a loop that does this). NAME is also the trigger
 # word that app.py puts in the prompt, so keep them identical.
 job: extension
@@ -57,5 +57,5 @@ config:
         guidance_scale: 1
         sample_steps: 9
         prompts:
-          - "I walked home alone in the rain after a long day. Depicted as a landscape artwork. [trigger]"
-          - "Had lunch with my best friend and we laughed all afternoon. Depicted as a portrait artwork. [trigger]"
+          - "A landscape artwork. [trigger] It shows this diary entry: I walked home alone in the rain after a long day."
+          - "A portrait artwork. [trigger] It shows this diary entry: Had lunch with my best friend and we laughed all afternoon."

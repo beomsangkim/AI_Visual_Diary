@@ -1,28 +1,50 @@
 # AI Visual Diary v2
 
 An upgrade of the original capstone project (`../main.py`, kept as is).
-Write a diary entry, a sentiment model reads its mood, and an image model
-paints it, with the mood setting the style.
+Write a diary entry (in English), an emotion model reads its moods, and an
+image model paints it, with the moods setting the style.
 
 | | v1 (capstone) | v2 |
 |---|---|---|
-| Sentiment | DistilBERT `DevBeom/dbert_Beomsang` | same model |
+| Emotion | DistilBERT `DevBeom/dbert_Beomsang`, positive / negative | [GoEmotions RoBERTa](https://huggingface.co/SamLowe/roberta-base-go_emotions) (MIT), 28 emotions grouped into 7 moods |
 | Image model | Fine-tuned Stable Diffusion 1.5, 512px, 50 steps | [Z-Image Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) (6B, Apache 2.0), 1024px, 9 steps |
-| How mood is applied | Trained trigger token with a prompt weight | One LoRA per mood; classifier confidence sets the LoRA strength |
+| How mood is applied | Trained trigger token with a prompt weight | Up to two mood LoRAs, each as strong as the mood is in the diary |
 
-## How the mood is applied
+## How the moods are applied
 
-The diary is classified as `negative` or `positive`, and the user picks
-`landscape` or `portrait`, giving one of four styles (the same four classes
-as v1). The classifier's confidence (0.5 to 1.0) becomes a strength from 0 to 1:
-a diary that is barely positive gets a faint style, a clearly positive one
-gets the full style.
+The classifier scores 28 emotions. They are grouped into seven moods that look
+different in a picture (`MOODS` in `app.py`):
 
-- **With trained LoRAs** in `loras/`, that LoRA is applied at
-  `MAX_LORA_SCALE × strength` and its trigger word goes in the prompt.
+| Mood | Emotions |
+|---|---|
+| joy | joy, amusement, excitement, pride |
+| warmth | love, caring, gratitude, admiration, approval, desire |
+| hope | optimism, relief |
+| sadness | sadness, grief, disappointment, remorse |
+| anger | anger, annoyance, disapproval, disgust |
+| anxiety | fear, nervousness, embarrassment |
+| wonder | surprise, curiosity, confusion, realization |
+
+`neutral` maps to no mood. A diary with no mood above 15% gets no style.
+
+Each mood is scored twice, and the higher score counts:
+
+- **Whole diary at once:** catches the overall tone of the entry.
+- **Sentence by sentence, averaged over the emotional sentences:** keeps a
+  mixed day ("failed my exam... then laughed with a friend") from tilting to
+  one mood, and reads past the model's 512-token limit on long entries.
+
+The top two moods are kept. A score of 50% or more is full strength.
+
+- **With trained LoRAs** in `loras/`, each mood's LoRA is applied at
+  `MAX_LORA_SCALE × strength`, and its trigger word goes in the prompt.
+  Two moods blend as two LoRAs.
 - **Without LoRAs**, the app still works: it describes the mood in words in
-  the prompt instead ("The image has a strong bright, hopeful atmosphere...").
+  the prompt instead ("The image has a strong melancholic, lonely feeling...").
   Z-Image reads prompts with an LLM text encoder, so plain sentences work well.
+
+The style goes at the start of the prompt and the diary after it. Z-Image
+reads at most 512 prompt tokens, so a long diary loses its end, not its mood.
 
 v1's prompt-weight trick (`(token)1.9`) doesn't carry over: it depends on a
 CLIP text encoder, which Z-Image doesn't use.
@@ -34,7 +56,6 @@ Needs a CUDA GPU with about 16 GB of VRAM.
 ```bash
 cd v2
 pip install -r requirements.txt
-export HF_TOKEN=hf_...   # only needed if the sentiment model repo is private
 python app.py            # http://localhost:5000
 ```
 
@@ -42,10 +63,10 @@ Settings, all optional, read from the environment:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HF_TOKEN` | none | HuggingFace token |
-| `SENTIMENT_MODEL` | `DevBeom/dbert_Beomsang` | Sentiment model repo |
+| `EMOTION_MODEL` | `SamLowe/roberta-base-go_emotions` | Emotion classifier repo |
+| `MIN_MOOD_SCORE` | `0.15` | Moods below this are ignored |
 | `LORA_DIR` | `v2/loras` | Where the mood LoRAs are |
-| `MAX_LORA_SCALE` | `1.0` | LoRA scale at 100% confidence |
+| `MAX_LORA_SCALE` | `1.0` | LoRA scale for a mood at full strength |
 | `PORT` | `5000` | Server port |
 
 ## Train the mood LoRAs
@@ -56,23 +77,24 @@ keeps the LoRA from undoing the distillation. Training needs more GPU memory
 than running the app; the config turns on ai-toolkit's 8-bit quantization and
 low-VRAM mode to keep that down.
 
-1. Put the images for each style in its own folder, each with a `.txt`
+1. Put the images for each mood in its own folder, each with a `.txt`
    caption of the same name that describes what is in the image (not the mood):
 
    ```
-   dataset/neg_landscape/001.jpg  dataset/neg_landscape/001.txt
-   dataset/pos_landscape/...
-   dataset/neg_portrait/...
-   dataset/pos_portrait/...
+   dataset/mood_joy/001.jpg  dataset/mood_joy/001.txt
+   dataset/mood_warmth/...
+   dataset/mood_sadness/...
+   ...
    ```
 
-   The images used to fine-tune v1's `stable-diffusion-class4` are the natural
-   starting point. 20 to 50 images per style is plenty for a LoRA.
+   Mix landscapes and portraits in each folder so the mood's look works for
+   both. 20 to 50 images per mood is plenty for a LoRA. v1's positive and
+   negative training images can seed the joy and sadness sets.
 
-2. Train all four from the ai-toolkit folder:
+2. Train them from the ai-toolkit folder:
 
    ```bash
-   for name in neg_landscape pos_landscape neg_portrait pos_portrait; do
+   for name in mood_joy mood_warmth mood_hope mood_sadness mood_anger mood_anxiety mood_wonder; do
      sed "s/NAME/$name/g" /path/to/v2/train/zimage_turbo_lora.yaml > config/$name.yaml
      python run.py config/$name.yaml
    done
@@ -83,5 +105,5 @@ low-VRAM mode to keep that down.
 3. Copy each final `output/<name>/<name>.safetensors` into `v2/loras/` and
    restart the app. It prints which LoRAs it loaded.
 
-You can train only some of them: styles without a LoRA fall back to the
+You can train only some of them: moods without a LoRA fall back to the
 mood text.
