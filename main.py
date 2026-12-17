@@ -20,6 +20,10 @@ TOKENIZER  = AutoTokenizer.from_pretrained("DevBeom/dbert_Beomsang", use_auth_to
 DIFFUSOR_MODEL = "DevBeom/stable-diffusion-class4"
 STATEMENT = "This image was generated from AI based on your diary"          
 
+# Build the sentiment pipeline once at startup, not on every request
+SENTIMENT_MODEL.config.id2label = ['negative', 'positive']
+sentiment_model = pipeline('sentiment-analysis', model = SENTIMENT_MODEL, tokenizer = TOKENIZER)
+
 
 # Initialize the DDIM scheduler and diffusion pipeline
 scheduler = DDIMScheduler(beta_start=0.00085, beta_end=0.012, beta_schedule="scaled_linear", clip_sample=False, set_alpha_to_one=False)
@@ -46,10 +50,6 @@ def initial():
 def generate_image():
   diary = request.form.get('sentiment-input','')
   type_of_art = request.form.get('type-input', '')
-  class_labels = ['negative', 'positive']
-  SENTIMENT_MODEL.config.id2label = class_labels
-  sentiment_model = pipeline('sentiment-analysis', model = SENTIMENT_MODEL, tokenizer = TOKENIZER)
-  result = sentiment_model(diary)[0]
   sentiment_weight = ""
 
   # Analyze the sentiment of the diary entry
